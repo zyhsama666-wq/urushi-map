@@ -16,6 +16,13 @@
 - 国内访问入口（长期有效、无需密码）：https://hicp.io/s/1qyzg0/
 - GitHub Pages：https://zyhsama666-wq.github.io/urushi-map/
 
+## 图片下载说明
+
+在网页打开标本大图后点击「下载超分高清图」，勾选「我会在引用时注明出处」即可选择格式：
+
+- **JPG 高清版**：与超分原图同尺寸（2720×3408），从国内服务器高速下载，单张约 2～3 MB（通过 GitHub Pages 访问时会自动回退下载 Release 中的无损原图）。
+- **PNG 无损原图**：超分整理无损 PNG，来自 GitHub Release `v1.0`，单张约 15 MB，海外源下载较慢。
+
 ## 相关链接
 
 - 日文原始数据库官网：https://htq.minpaku.ac.jp/databases/hyakkou/

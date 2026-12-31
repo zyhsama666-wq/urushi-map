@@ -1675,6 +1675,16 @@ html[data-theme="dark"] .src-confirm-ok { background: #2B6CB8; }
 html[data-theme="dark"] .src-confirm-ok:hover:not(:disabled) { background: #235A99; }
 .src-confirm-ok:disabled { opacity: 0.42; cursor: not-allowed; }
 </style>
+<style id="dlFmtStyles">
+.dl-fmt-box { margin: 8px 0 8px; padding: 10px 12px; border: 1px solid rgba(180,45,38,0.2); border-radius: 12px; background: rgba(180,45,38,0.04); }
+.dl-fmt-label { font-size: 12px; font-weight: 600; margin-bottom: 8px; opacity: 0.9; }
+.dl-fmt-opt { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; margin-bottom: 5px; transition: background 0.15s ease; }
+.dl-fmt-opt:last-child { margin-bottom: 0; }
+.dl-fmt-opt:has(input:checked) { background: rgba(180,45,38,0.1); border-color: rgba(180,45,38,0.38); }
+.dl-fmt-opt input[type="radio"] { margin: 3px 0 0; accent-color: #b42d26; flex: none; }
+.dl-fmt-txt { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.45; color: inherit; }
+.dl-fmt-sub { font-style: normal; font-size: 11px; opacity: 0.72; }
+</style>
 </head>
 <body>
 <header class="topbar">
@@ -1938,6 +1948,17 @@ body.night .copyright-bar, .night-mode .copyright-bar, [data-theme="night"] .cop
       <input type="checkbox" id="srcConfirmChk">
       <span id="srcConfirmChkTxt">我会在引用时注明出处（百工数据库 / 整理：漆一一）</span>
     </label>
+    <div class="dl-fmt-box" id="dlFmtBox">
+      <div class="dl-fmt-label" id="dlFmtLabel">选择下载格式</div>
+      <label class="dl-fmt-opt">
+        <input type="radio" name="dlFormat" value="jpg" checked>
+        <span class="dl-fmt-txt"><strong id="dlFmtJpgTitle">JPG 高清版（推荐）</strong><em class="dl-fmt-sub" id="dlFmtJpgSub">国内高速下载 · 超分同尺寸 · 约 3 MB</em></span>
+      </label>
+      <label class="dl-fmt-opt">
+        <input type="radio" name="dlFormat" value="png">
+        <span class="dl-fmt-txt"><strong id="dlFmtPngTitle">PNG 无损原图</strong><em class="dl-fmt-sub" id="dlFmtPngSub">无损原图 · 约 15 MB · 海外源下载较慢</em></span>
+      </label>
+    </div>
     <p class="src-pick-hint" id="srcPickHint" hidden></p>
     <div class="src-confirm-actions">
       <button type="button" class="src-confirm-cancel" id="srcConfirmCancel">取消</button>
@@ -4893,13 +4914,13 @@ function renderAll(tSec, dtRender) {
       pre.src = rel;
     }
 
-    function buildOrigDownloadName(it) {
+    function buildOrigDownloadName(it, ext) {
       const rawTitle = (it.titleZh || it.titleJa || it.id);
       const cleanTitle = rawTitle
         .replace(/[\\/:*?"<>|\r\n\t]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      return `${it.id}_${cleanTitle}_超分整理_漆一一.png`;
+      return `${it.id}_${cleanTitle}_超分整理_漆一一.${ext || 'png'}`;
     }
 
     function triggerAnchorDownload(href, filename) {
@@ -4928,6 +4949,12 @@ function renderAll(tSec, dtRender) {
         : '我会在引用时注明出处（百工数据库 / 整理：漆一一）';
       $('#srcConfirmCancel').textContent = isJa ? 'キャンセル' : '取消';
       $('#srcConfirmOk').textContent = isJa ? 'ダウンロード' : '确认下载';
+      const setDlFmtTxt = (id, zh, ja) => { const el = document.getElementById(id); if (el) el.textContent = isJa ? ja : zh; };
+      setDlFmtTxt('dlFmtLabel', '选择下载格式', 'ダウンロード形式を選択');
+      setDlFmtTxt('dlFmtJpgTitle', 'JPG 高清版（推荐）', 'JPG 高画質版（おすすめ）');
+      setDlFmtTxt('dlFmtJpgSub', '国内高速下载 · 超分同尺寸 · 约 3 MB', '国内サーバー高速DL · 超分と同じ画素数 · 約 3 MB');
+      setDlFmtTxt('dlFmtPngTitle', 'PNG 无损原图', 'PNG ロスレス原図');
+      setDlFmtTxt('dlFmtPngSub', '无损原图 · 约 15 MB · 海外源下载较慢', '無劣化原図 · 約 15 MB · 海外サーバーのため時間がかかります');
     }
 
     function openSrcConfirm() {
@@ -4980,8 +5007,12 @@ function renderAll(tSec, dtRender) {
     $('#srcConfirmOk').addEventListener('click', () => {
       if ($('#srcConfirmOk').disabled || !srPickTargetItem || srDownloading) return;
       const it = srPickTargetItem;
-      const url = ORIG_RELEASE_BASE + encodeURIComponent(it.id) + '.png';
-      const dlName = buildOrigDownloadName(it);
+      const fmtEl = document.querySelector('input[name="dlFormat"]:checked');
+      const fmt = fmtEl ? fmtEl.value : 'jpg';
+      const isJpg = fmt === 'jpg';
+      const url = isJpg ? ('./images_hd/' + encodeURIComponent(it.id) + '.jpg') : (ORIG_RELEASE_BASE + encodeURIComponent(it.id) + '.png');
+      const fallbackUrl = ORIG_RELEASE_BASE + encodeURIComponent(it.id) + '.png';
+      const dlName = buildOrigDownloadName(it, isJpg ? 'jpg' : 'png');
       srDownloading = true;
       const okBtn = $('#srcConfirmOk');
       okBtn.disabled = true;
@@ -4999,9 +5030,14 @@ function renderAll(tSec, dtRender) {
           setTimeout(() => { try { URL.revokeObjectURL(burl); } catch (_) {} }, 120000);
           closeSrcConfirm();
         })
-        .catch(() => {
+        .catch((err) => {
           clearTimeout(timer);
-          triggerAnchorDownload(url, it.id + '.png');
+          const msg = err && err.message ? String(err.message) : '';
+          if (isJpg && msg.indexOf('HTTP 404') !== -1) {
+            triggerAnchorDownload(fallbackUrl, it.id + '.png');
+          } else {
+            triggerAnchorDownload(url, isJpg ? dlName : (it.id + '.png'));
+          }
           closeSrcConfirm();
         });
     });
