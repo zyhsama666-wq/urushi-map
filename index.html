@@ -5011,5 +5011,452 @@ function renderAll(tSec, dtRender) {
 })();
 
 </script>
+
+
+
+
+
+<style id="imgPanZoomStyles">
+/* 高清图片滚轮缩放与拖拽平移支持（不改动原有防保存与下载逻辑） */
+.image-viewer img,
+.lb-img-wrap img,
+.proc-img-zoom img {
+  transform-origin: 0 0 !important;
+  transition: none !important;
+  will-change: transform;
+}
+.image-viewer img.pz-anim,
+.lb-img-wrap img.pz-anim,
+.proc-img-zoom img.pz-anim {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.image-viewer { touch-action: none; cursor: default; }
+.image-viewer img { cursor: zoom-in; touch-action: none; }
+.image-viewer.is-zoomed, .image-viewer.is-zoomed img { cursor: grab; }
+.image-viewer.is-panning, .image-viewer.is-panning img { cursor: grabbing !important; }
+.image-viewer.iv-zoomed img { cursor: grab; }
+.image-viewer.iv-zoomed:not(.is-zoomed) img { cursor: zoom-in; }
+
+#lbImgWrap { position: relative; touch-action: none; }
+#lbImgWrap.is-zoomed { cursor: grab !important; }
+#lbImgWrap.is-panning { cursor: grabbing !important; }
+#lbImgWrap.is-zoomed img { transform: none; } /* overridden by inline style */
+.lb-img-wrap img { will-change: transform; }
+
+.proc-img-zoom { touch-action: none; cursor: default; }
+.proc-img-zoom img { cursor: zoom-in; touch-action: none; transform-origin: 0 0 !important; }
+.proc-img-zoom.is-zoomed, .proc-img-zoom.is-zoomed img { cursor: grab; }
+.proc-img-zoom.is-panning, .proc-img-zoom.is-panning img { cursor: grabbing !important; }
+
+.iv-zoom-badge {
+  display: inline-block;
+  margin-left: 8px;
+  margin-right: auto !important;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+</style>
+
+
+<script id="imgPanZoomScript">
+(function () {
+  if (window.__imgPZLoaded) return;
+  window.__imgPZLoaded = true;
+
+  const MIN_K = 1;
+  const MAX_K = 8;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  function isJa() {
+    try { return document.documentElement.lang === 'ja' || document.body.dataset.lang === 'ja'; } catch (_) { return false; }
+  }
+
+  // Generic pan-zoom controller bound to a container + image element
+  function makeController(cfg) {
+    const wrap = cfg.wrap;
+    const img = cfg.img;
+    if (!wrap || !img) return null;
+
+    let k = 1, tx = 0, ty = 0;
+    let activePtrs = new Map();
+    let startInfo = null;
+    let moved = false;
+    let suppressNextClick = false;
+    let lastPanMid = null;
+
+    function apply(animate) {
+      if (animate) img.classList.add('pz-anim');
+      else img.classList.remove('pz-anim');
+      img.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${k.toFixed(5)})`;
+      wrap.classList.toggle('is-zoomed', k > 1.005);
+      if (cfg.viewerClassSync) {
+        // keep legacy class in sync so any legacy CSS state matches our k state
+        wrap.classList.toggle('iv-zoomed', k > 1.005);
+      }
+      updateCap();
+      if (animate) {
+        clearTimeout(img._pzAnimTimer);
+        img._pzAnimTimer = setTimeout(() => img.classList.remove('pz-anim'), 240);
+      }
+    }
+
+    function updateCap() {
+      if (cfg.badgeEl) {
+        const b = cfg.badgeEl;
+        if (k > 1.01) {
+          b.textContent = k.toFixed(1) + '×';
+          b.style.display = '';
+        } else {
+          b.style.display = 'none';
+        }
+      }
+      if (cfg.toggleBtn) {
+        const ja = (typeof state !== 'undefined' && state.lang === 'ja');
+        cfg.toggleBtn.textContent = k > 1.05 ? (ja ? '戻す' : '还原') : (ja ? '拡大' : '放大');
+      }
+    }
+
+    function getBoundsRect() {
+      return wrap.getBoundingClientRect();
+    }
+
+    function constrain(newTx, newTy, newK) {
+      if (newK <= 1.005) return { tx: 0, ty: 0 };
+      const r = wrap.getBoundingClientRect();
+      const w = (img.getBoundingClientRect().width / k) * newK;
+      const h = (img.getBoundingClientRect().height / k) * newK;
+      // Container visible bounds (exclude bottom toolbar where present)
+      const padBottom = cfg.bottomSafe || 0;
+      const top = r.top, left = r.left, right = r.right, bottom = r.bottom - padBottom;
+      const minVisX = Math.min(w * 0.4, 140);
+      const minVisY = Math.min(h * 0.4, 120);
+      // Compute resulting screen top-left after applying newTx/newTy with current layout origin
+      const curR = img.getBoundingClientRect();
+      const layoutLeft = curR.left - tx;
+      const layoutTop = curR.top - ty;
+      let nl = layoutLeft + newTx;
+      let nt = layoutTop + newTy;
+      nl = clamp(nl, left - w + minVisX, right - minVisX);
+      nt = clamp(nt, top - h + minVisY, bottom - minVisY);
+      return { tx: nl - layoutLeft, ty: nt - layoutTop };
+    }
+
+    function zoomAt(clientX, clientY, newK, animate) {
+      newK = clamp(newK, MIN_K, MAX_K);
+      const ratio = newK / k;
+      const r = img.getBoundingClientRect();
+      let ntx = tx + (clientX - r.left) * (1 - ratio);
+      let nty = ty + (clientY - r.top) * (1 - ratio);
+      const c = constrain(ntx, nty, newK);
+      k = newK;
+      tx = c.tx; ty = c.ty;
+      apply(animate);
+    }
+
+    function reset(animate) {
+      k = 1; tx = 0; ty = 0;
+      apply(animate);
+    }
+
+    function toggleAt(clientX, clientY) {
+      if (k > 1.02) reset(true);
+      else zoomAt(clientX, clientY, cfg.clickZoom || 2.6, true);
+    }
+
+    // ---- Wheel zoom (anchored at cursor) ----
+    wrap.addEventListener('wheel', (e) => {
+      if (cfg.ignoreSelector && e.target.closest && e.target.closest(cfg.ignoreSelector)) return;
+      if (wrap.hidden || (wrap.offsetParent === null && getComputedStyle(wrap).position !== 'fixed')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16; // line -> px
+      else if (e.deltaMode === 2) dy *= 400;
+      const factor = Math.exp(-dy * 0.0018);
+      const rect = img.getBoundingClientRect();
+      const cx = e.clientX || (rect.left + rect.width / 2);
+      const cy = e.clientY || (rect.top + rect.height / 2);
+      zoomAt(cx, cy, k * factor, false);
+    }, { passive: false, capture: true });
+
+    // ---- Pointer pan / pinch ----
+    wrap.addEventListener('pointerdown', (e) => {
+      if (cfg.ignoreSelector && e.target.closest && e.target.closest(cfg.ignoreSelector)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      moved = false;
+      if (activePtrs.size === 1) {
+        startInfo = { sx: e.clientX, sy: e.clientY, tx, ty, k };
+        lastPanMid = null;
+      } else if (activePtrs.size === 2) {
+        const pts = Array.from(activePtrs.values());
+        const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+        lastPanMid = { x: mx, y: my, dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), k, tx, ty };
+        moved = true;
+      }
+      try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+    }, true);
+
+    wrap.addEventListener('pointermove', (e) => {
+      if (!activePtrs.has(e.pointerId)) return;
+      activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePtrs.size >= 2 && lastPanMid) {
+        e.preventDefault();
+        const pts = Array.from(activePtrs.values());
+        const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+        const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+        // Adjust tx/ty for mid-point drift first, then zoom around mid-point
+        const dxm = mx - lastPanMid.x, dym = my - lastPanMid.y;
+        tx += dxm; ty += dym;
+        const r = img.getBoundingClientRect();
+        const newK = clamp(k * (dist / lastPanMid.dist), MIN_K, MAX_K);
+        const ratio = newK / k;
+        let ntx = tx + (mx - r.left) * (1 - ratio);
+        let nty = ty + (my - r.top) * (1 - ratio);
+        const c = constrain(ntx, nty, newK);
+        k = newK; tx = c.tx; ty = c.ty;
+        apply(false);
+        lastPanMid = { x: mx, y: my, dist, k, tx, ty };
+        moved = true;
+        wrap.classList.add('is-panning');
+      } else if (activePtrs.size === 1 && startInfo) {
+        const dx = e.clientX - startInfo.sx, dy = e.clientY - startInfo.sy;
+        if (!moved && Math.hypot(dx, dy) > 5) {
+          moved = true;
+          if (k > 1.005) wrap.classList.add('is-panning');
+        }
+        if (moved && k > 1.005) {
+          e.preventDefault();
+          const c = constrain(startInfo.tx + dx, startInfo.ty + dy, k);
+          tx = c.tx; ty = c.ty;
+          apply(false);
+          wrap.classList.add('is-panning');
+        }
+      }
+    }, true);
+
+    function endPointer(e) {
+      if (!activePtrs.has(e.pointerId)) return;
+      activePtrs.delete(e.pointerId);
+      try { wrap.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (activePtrs.size === 0) {
+        wrap.classList.remove('is-panning');
+        const wasMoved = moved;
+        moved = false;
+        if (wasMoved) {
+          suppressNextClick = true;
+          clearTimeout(wrap._pzSupTimer);
+          wrap._pzSupTimer = setTimeout(() => { suppressNextClick = false; }, 80);
+        }
+        startInfo = null;
+        lastPanMid = null;
+        if (k <= 1.005) reset(false);
+      } else if (activePtrs.size === 1) {
+        // switch smoothly from 2-finger pinch to 1-finger pan
+        const p = Array.from(activePtrs.values())[0];
+        startInfo = { sx: p.x, sy: p.y, tx, ty, k };
+        lastPanMid = null;
+      }
+    }
+    wrap.addEventListener('pointerup', endPointer, true);
+    wrap.addEventListener('pointercancel', endPointer, true);
+
+    // Capture-phase click handler: suppress clicks after drag, unify tap-to-zoom
+    wrap.addEventListener('click', (e) => {
+      // Never intercept toolbar buttons, links, or form controls
+      if (e.target.closest && e.target.closest('button, a, input, label, .iv-bar, .lb-stage-bar, .piz-close')) return;
+      if (suppressNextClick || moved) {
+        suppressNextClick = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+        return;
+      }
+      if (cfg.ignoreSelector && e.target.closest && e.target.closest(cfg.ignoreSelector)) return;
+      if (cfg.onTap) {
+        const handled = cfg.onTap(e, { k, tx, ty, toggleAt, reset, zoomAt });
+        if (handled) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+        }
+      }
+    }, true);
+
+    // Reset transform when underlying item changes (data-cur) or src changes to a different specimen
+    const mo = new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'attributes' && m.attributeName === 'data-cur') {
+          reset(false);
+          break;
+        }
+      }
+    });
+    mo.observe(img, { attributes: true, attributeFilter: ['data-cur'] });
+
+    if (cfg.observeHiddenOn) {
+      const mo2 = new MutationObserver(() => {
+        if (cfg.observeHiddenOn.hidden) reset(false);
+      });
+      mo2.observe(cfg.observeHiddenOn, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    apply(false);
+    return { reset, zoomAt, toggleAt, getK: () => k, apply };
+  }
+
+  function init() {
+    // 1. Fullscreen specimen image viewer (#imageViewer)
+    const ivWrap = document.getElementById('imageViewer');
+    const ivImg = document.getElementById('viewerImg');
+    if (ivWrap && ivImg) {
+      const cap = document.getElementById('viewerCap');
+      let badge = null;
+      if (cap) {
+        badge = document.createElement('span');
+        badge.className = 'iv-zoom-badge';
+        badge.style.display = 'none';
+        cap.insertAdjacentElement('afterend', badge);
+      }
+      const toggleBtn = document.getElementById('ivToggleZoom');
+      // Add a fit/reset button next to toggle button
+      let fitBtn = document.getElementById('ivFitBtn');
+      if (!fitBtn && toggleBtn && toggleBtn.parentNode) {
+        fitBtn = document.createElement('button');
+        fitBtn.type = 'button';
+        fitBtn.className = 'iv-btn';
+        fitBtn.id = 'ivFitBtn';
+        fitBtn.textContent = '复位';
+        toggleBtn.parentNode.insertBefore(fitBtn, toggleBtn.nextSibling);
+      }
+      const ctl = makeController({
+        wrap: ivWrap,
+        img: ivImg,
+        badgeEl: badge,
+        toggleBtn: toggleBtn,
+        ignoreSelector: '.iv-bar, button, a, input, label',
+        bottomSafe: 74,
+        clickZoom: 2.6,
+        viewerClassSync: true,
+        observeHiddenOn: ivWrap,
+        onTap: (e, api) => {
+          // Geometric hit test so pointer capture / target retargeting never misclassifies taps
+          const ir = ivImg.getBoundingClientRect();
+          const cx = e.clientX, cy = e.clientY;
+          const onImg = (cx >= ir.left && cx <= ir.right && cy >= ir.top && cy <= ir.bottom);
+          if (!onImg) {
+            if (api.k > 1.02) { api.reset(true); return true; }
+            return false; // let legacy backdrop click close viewer
+          }
+          api.toggleAt(cx, cy);
+          return true;
+        }
+      });
+      if (ctl && toggleBtn) {
+        toggleBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+          const r = ivWrap.getBoundingClientRect();
+          ctl.toggleAt(r.left + r.width / 2, r.top + r.height / 2 - 20);
+        }, true);
+      }
+      if (ctl && fitBtn) {
+        fitBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          ctl.reset(true);
+        }, true);
+      }
+      // Keep reset button label bilingual when language toggles
+      if (fitBtn) {
+        const syncFitLabel = () => {
+          const cur = document.getElementById('ivToggleZoom') ? document.getElementById('ivToggleZoom').textContent : '';
+          if (cur === '拡大' || cur === '戻す') fitBtn.textContent = 'リセット';
+          else fitBtn.textContent = '复位';
+        };
+        const ivCapObs = new MutationObserver(syncFitLabel);
+        ivCapObs.observe(document.getElementById('ivToggleZoom'), { childList: true, characterData: true, subtree: true });
+        syncFitLabel();
+      }
+      // +/- and 0 keyboard zoom while fullscreen viewer open
+      window.addEventListener('keydown', (e) => {
+        if (ivWrap.hidden) return;
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        const r = ivWrap.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2 - 20;
+        if (e.key === '+' || e.key === '=') { e.preventDefault(); e.stopImmediatePropagation(); ctl.zoomAt(cx, cy, ctl.getK() * 1.3, true); }
+        else if (e.key === '-' || e.key === '_') { e.preventDefault(); e.stopImmediatePropagation(); ctl.zoomAt(cx, cy, ctl.getK() / 1.3, true); }
+        else if (e.key === '0') { e.preventDefault(); e.stopImmediatePropagation(); ctl.reset(true); }
+      }, true);
+    }
+
+    // 2. Lightbox stage (#lbImgWrap) — wheel zoom & drag right inside detail card; tap opens fullscreen at k=1
+    const lbWrap = document.getElementById('lbImgWrap');
+    const lbImg = document.getElementById('lbImg');
+    if (lbWrap && lbImg) {
+      lbWrap.title = lbWrap.title || '滚轮缩放 · 拖拽平移 · 点击看大图';
+      makeController({
+        wrap: lbWrap,
+        img: lbImg,
+        ignoreSelector: 'button, a, .lb-stage-bar, input, label',
+        clickZoom: 2.4,
+        // At k==1 generic controller does not stop click, so legacy openImageViewer runs naturally
+      });
+      // Re-bind tap behavior cleanly using a dedicated capture listener that runs before generic controller
+      // (Override via simple wrapper: at k==1 let legacy openImageViewer run; at k>1 reset and swallow click)
+      const moFix = new MutationObserver(() => {});
+      lbWrap.addEventListener('click', (e) => {
+        if (e.target.closest && e.target.closest('.lb-stage-bar, button, a')) return;
+        const m = (lbImg.style.transform.match(/scale\(([^)]+)\)/) || []);
+        const curK = m[1] ? parseFloat(m[1]) : 1;
+        if (curK > 1.05) {
+          lbImg.classList.add('pz-anim');
+          lbImg.style.transform = 'translate(0px, 0px) scale(1)';
+          setTimeout(() => lbImg.classList.remove('pz-anim'), 240);
+          lbWrap.classList.remove('is-zoomed');
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+        }
+        // curK <= 1.05: do not stop propagation -> original openImageViewer runs
+      }, true);
+    }
+
+    // 3. Process diagram zoom modal (#procImgZoom) — wheel + pan
+    const pzWrap = document.getElementById('procImgZoom');
+    const pzImg = document.getElementById('procImgZoomImg');
+    if (pzWrap && pzImg) {
+      makeController({
+        wrap: pzWrap,
+        img: pzImg,
+        ignoreSelector: 'button, .piz-close',
+        bottomSafe: 46,
+        clickZoom: 2.6,
+        observeHiddenOn: pzWrap,
+        onTap: (e, api) => {
+          // Do not close or interfere with caption/close; toggle zoom on tap
+          api.toggleAt(e.clientX, e.clientY);
+          return true;
+        }
+      });
+      // Reset when modal closes/opened handled by observeHiddenOn; also sync on img src changes
+      new MutationObserver(() => {
+        pzImg.setAttribute('data-cur', pzImg.src || '');
+      }).observe(pzImg, { attributes: true, attributeFilter: ['src'] });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+
 </body>
 </html>
