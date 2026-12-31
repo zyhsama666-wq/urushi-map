@@ -165,7 +165,7 @@ html[data-theme="dark"] .night-btn { background: rgba(255,255,255,0.06); }
 /* Workspace */
 .workspace {
   display: grid; grid-template-columns: minmax(0, 1fr) min(450px, 100%);
-  height: calc(100dvh - 88px); min-height: 560px;
+  height: calc(100dvh - 88px - var(--cr-h, 0px)); min-height: 560px;
   padding: 0 14px 14px 0; gap: 0;
 }
 .map-stage {
@@ -552,7 +552,7 @@ html[data-theme="dark"] .topbar, html[data-theme="dark"] .detail-pane, html[data
 .tag { background: none; color: var(--ink-soft); padding: 0; margin: 0; font-size: 12px; font-weight: 400; border-radius: 0; }
 .tag + .tag::before { content: "·"; margin: 0 8px; color: var(--ink-faint); }
 
-.workspace { height: calc(100dvh - 172px); min-height: 470px; }
+.workspace { height: calc(100dvh - 172px - var(--cr-h, 0px)); min-height: 470px; }
 .map-hud { transition: opacity 180ms ease-out; }
 
 .site-footer {
@@ -581,7 +581,7 @@ html[data-theme="dark"] .copy-email-btn { background: rgba(255,255,255,0.08); }
 @media (max-width: 1200px) {
   .f-meta { row-gap: 4px; }
   .site-footer { padding: 8px 16px; }
-  .workspace { height: calc(100dvh - 194px); min-height: 450px; }
+  .workspace { height: calc(100dvh - 194px - var(--cr-h, 0px)); min-height: 450px; }
 }
 @media (max-width: 960px) {
   .workspace { height: auto; }
@@ -1704,6 +1704,47 @@ html[data-theme="dark"] .src-confirm-ok:hover:not(:disabled) { background: #235A
   </div>
 </header>
 
+<style id="copyrightBarStyles">
+.copyright-bar {
+  box-sizing: border-box;
+  max-width: calc(100vw - 28px);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin: -2px 14px 10px;
+  padding: 7px 16px;
+  border-radius: 14px;
+  background: var(--glass-bg, rgba(255,255,255,0.88));
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(180, 45, 38, 0.18);
+  border-left: 4px solid #b42d26;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-soft, #4b5563);
+  position: relative;
+  z-index: 20;
+}
+.copyright-bar strong { color: var(--ink, #1f2937); font-weight: 600; }
+.copyright-bar a { color: #b42d26; text-decoration: none; border-bottom: 1px dashed rgba(180,45,38,0.45); word-break: break-all; }
+.copyright-bar a:hover { text-decoration: underline; }
+body.night .copyright-bar, .night-mode .copyright-bar, [data-theme="night"] .copyright-bar { border-color: rgba(220,90,80,0.3); border-left-color: #d4544c; }
+@media (max-width: 640px) {
+  .copyright-bar { max-width: calc(100vw - 20px); margin: 0 10px 10px; padding: 7px 12px; font-size: 11px; line-height: 1.6; border-radius: 14px; }
+}
+.site-footer .f-cr {
+  justify-content: center !important;
+  font-size: 11px !important;
+  color: var(--ink-soft, #4b5563) !important;
+  margin-top: 3px;
+  text-align: center;
+}
+</style>
+
+<div class="copyright-bar" role="note" aria-label="版权归属声明">
+  <div><strong>版权归属声明：</strong>本站标本图像版权归日本「平成の百工比照コレクションDB」<strong>原网站及共同制作机构（国立民族学博物馆与金泽美术工艺大学，日文：国立民族学博物館・金沢美術工芸大学）所有</strong>，官网来源：<a href="https://htq.minpaku.ac.jp/databases/hyakkou/" target="_blank" rel="noopener">https://htq.minpaku.ac.jp/databases/hyakkou/</a>。本站仅作学术交流与非商业科普整理引用，版权归原作者及机构所有，如有侵权请联系删除。</div>
+</div>
+
+
 <main class="workspace">
   <section class="map-stage" aria-label="日本漆工地图">
     <div class="map-toolbar-top">
@@ -1798,6 +1839,7 @@ html[data-theme="dark"] .src-confirm-ok:hover:not(:disabled) { background: #235A
       <span class="f-email-wrap"><em>联系方式</em>：<span class="f-email">zyhayu1113@gmail.com</span></span>
       <span class="f-addr"><em>联系地址</em>：山东省济南市长清区启升艺创文化艺术工作室</span>
     </div>
+    <div class="footer-row f-cr">标本图像版权归日本「平成の百工比照コレクションDB」（国立民族学博物館・金沢美術工芸大学）所有，仅作非商业学术整理引用</div>
   </div></div>
   <div class="f-handle" aria-hidden="true"><span></span></div>
 </footer>
@@ -5458,5 +5500,21 @@ function renderAll(tSec, dtRender) {
 })();
 </script>
 
+<script>
+(function(){
+  var bar = document.querySelector('.copyright-bar');
+  if (!bar) return;
+  function upd() {
+    var cs = window.getComputedStyle(bar);
+    var h = bar.offsetHeight + parseFloat(cs.marginTop || 0) + parseFloat(cs.marginBottom || 0);
+    document.documentElement.style.setProperty('--cr-h', Math.round(h) + 'px');
+  }
+  if (window.ResizeObserver) { new ResizeObserver(upd).observe(bar); }
+  window.addEventListener('resize', upd, {passive: true});
+  setTimeout(upd, 100);
+  setTimeout(upd, 600);
+  upd();
+})();
+</script>
 </body>
 </html>
